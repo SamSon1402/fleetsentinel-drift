@@ -1,0 +1,6 @@
+# Tiny CPU smoke test
+data: {root: data_smoke, image_size: 48, channels: 3, n_reference: 200, contaminated_ratio: 0.5}
+detector: {width: 16, embed_dim: 64, epochs: 2, lr: 0.001, batch_size: 64, checkpoint: runs_smoke/detector/detector.pt}
+monitor: {n_bins: 8, mmd_ref_sample: 80, psi_watch: 0.10, psi_alert: 0.25, mmd_watch: 0.10, mmd_alert: 0.20}
+fleet: {n_factories: 40, batch_per_factory: 30, p_healthy: 0.55, p_watch: 0.25, p_drift: 0.20, seed: 1402, degraded_accuracy: 0.80}
+serve: {detector_ckpt: runs_smoke/detector/detector.pt, reference_stats: runs_smoke/monitor/reference.npz, image_size: 48, host: 0.0.0.0, port: 8002}

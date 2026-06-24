@@ -1,0 +1,6 @@
+# FleetSentinel — full config
+data: {root: data, image_size: 48, channels: 3, n_reference: 1500, contaminated_ratio: 0.5}
+detector: {width: 32, embed_dim: 128, epochs: 8, lr: 0.001, batch_size: 64, checkpoint: runs/detector/detector.pt}
+monitor: {n_bins: 10, mmd_ref_sample: 200, psi_watch: 0.10, psi_alert: 0.25, mmd_watch: 0.10, mmd_alert: 0.20}
+fleet: {n_factories: 200, batch_per_factory: 60, p_healthy: 0.55, p_watch: 0.25, p_drift: 0.20, seed: 1402, degraded_accuracy: 0.80}
+serve: {detector_ckpt: runs/detector/detector.pt, reference_stats: runs/monitor/reference.npz, image_size: 48, host: 0.0.0.0, port: 8002}

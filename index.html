@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FleetSentinel — Model Drift Monitoring | Spore.Bio</title>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0a0b;--bg-soft:#101012;--surface:rgba(255,255,255,.025);--surface-2:rgba(255,255,255,.045);
+  --border:rgba(255,255,255,.09);--border-strong:rgba(255,255,255,.16);
+  --text:#fafafa;--text-2:#a1a1aa;--text-3:#6b6b73;
+  --indigo:#6366f1;--violet:#8b5cf6;--crimson:#ef4444;
+  --good:#4ade80;--warn:#fbbf24;--bad:#f87171;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Hanken Grotesk',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;
+  -webkit-font-smoothing:antialiased;position:relative;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(50% 40% at 100% 20%, rgba(99,102,241,.10) 0%, transparent 60%),
+    radial-gradient(45% 45% at 95% 92%, rgba(239,68,68,.06) 0%, transparent 60%),
+    radial-gradient(45% 45% at 0% 80%, rgba(139,92,246,.07) 0%, transparent 60%)}
+.wrap{position:relative;z-index:1;max-width:1280px;margin:0 auto;padding:0 28px}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:22px 0;border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:12px}
+.glyph{width:34px;height:34px;border-radius:9px;border:1px solid var(--border-strong);display:grid;place-items:center;background:var(--surface-2)}
+.glyph svg{width:18px;height:18px}
+.brand-name{font-weight:700;font-size:1.05rem;letter-spacing:-.01em}
+.brand-name span{color:var(--text-3);font-weight:500}
+.nav-tags{display:flex;gap:8px;flex-wrap:wrap}
+.tag{font-family:'Fira Code',monospace;font-size:.66rem;color:var(--text-2);border:1px solid var(--border);border-radius:999px;padding:5px 11px;background:var(--surface)}
+.tag.live{color:var(--good);border-color:rgba(74,222,128,.3)}
+.tag.live::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--good);margin-right:6px;vertical-align:middle;animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.hero{padding:62px 0 26px;max-width:800px}
+.eyebrow{font-family:'Fira Code',monospace;font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:var(--text-3);margin-bottom:20px}
+.hero h1{font-size:clamp(2.2rem,5vw,3.5rem);font-weight:800;line-height:1.02;letter-spacing:-.03em;margin-bottom:18px}
+.hero h1 em{font-style:normal;color:var(--text-3)}
+.hero p{font-size:1.08rem;line-height:1.55;color:var(--text-2);max-width:640px}
+/* stat strip */
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:8px 0 22px}
+@media(max-width:680px){.strip{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--bg-soft);border:1px solid var(--border);border-radius:14px;padding:16px 18px}
+.stat .v{font-family:'Fira Code',monospace;font-size:1.7rem;font-weight:600;letter-spacing:-.02em}
+.stat .k{font-size:.66rem;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3);margin-top:5px}
+.stat.green .v{color:var(--good)} .stat.amber .v{color:var(--warn)} .stat.red .v{color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 360px;gap:20px;padding:0 0 70px}
+@media(max-width:980px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--bg-soft);border:1px solid var(--border);border-radius:18px;overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border)}
+.panel-title{font-size:.92rem;font-weight:600}
+.panel-sub{font-family:'Fira Code',monospace;font-size:.68rem;color:var(--text-3)}
+.panel-body{padding:20px}
+/* fleet grid */
+.fleet{display:grid;grid-template-columns:repeat(20,1fr);gap:5px}
+@media(max-width:680px){.fleet{grid-template-columns:repeat(14,1fr)}}
+.cell{aspect-ratio:1;border-radius:3px;background:var(--good);opacity:.85;cursor:pointer;transition:.18s;position:relative}
+.cell:hover{transform:scale(1.35);z-index:2;opacity:1}
+.cell.warn{background:var(--warn)} .cell.bad{background:var(--bad)}
+.cell.sel{outline:2px solid #fafafa;outline-offset:1px;transform:scale(1.35);z-index:2}
+.legend{display:flex;gap:16px;margin-top:16px;font-size:.68rem;color:var(--text-3);font-family:'Fira Code',monospace}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.btn{font-family:'Hanken Grotesk',sans-serif;font-size:.84rem;font-weight:600;padding:11px 18px;border-radius:999px;cursor:pointer;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);transition:.18s;display:inline-flex;align-items:center;gap:8px}
+.btn:hover{background:var(--surface-2);border-color:var(--text-3)}
+.btn.primary{background:#fafafa;color:#0a0a0b;border-color:#fafafa}
+.btn.primary:hover{background:#e4e4e7}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.sliderbox{margin-top:18px}
+.sliderbox label{display:flex;justify-content:space-between;font-size:.76rem;color:var(--text-2);margin-bottom:9px}
+.sliderbox label b{font-family:'Fira Code',monospace;color:var(--text)}
+input[type=range]{width:100%;-webkit-appearance:none;height:4px;border-radius:3px;background:var(--border-strong);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fafafa;cursor:pointer;border:3px solid var(--bg)}
+.side{display:flex;flex-direction:column;gap:20px}
+/* detail */
+.detail .dh{display:flex;justify-content:space-between;align-items:baseline}
+.detail .dname{font-size:1rem;font-weight:700}
+.detail .dloc{font-size:.66rem;color:var(--text-3);font-family:'Fira Code',monospace}
+.detail .dstatus{font-family:'Fira Code',monospace;font-size:.72rem;padding:3px 9px;border-radius:999px}
+.dstatus.green{color:var(--good);background:rgba(74,222,128,.1)}
+.dstatus.warn{color:var(--warn);background:rgba(251,191,36,.1)}
+.dstatus.bad{color:var(--bad);background:rgba(248,113,113,.12)}
+.dmetrics{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:16px 0}
+.dm{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:12px}
+.dm .k{font-size:.6rem;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)}
+.dm .v{font-family:'Fira Code',monospace;font-size:1.15rem;font-weight:600;margin-top:4px}
+.distro{margin-top:6px}
+.distro .dt{font-size:.68rem;color:var(--text-2);margin-bottom:9px}
+.bars{display:flex;align-items:flex-end;gap:3px;height:70px}
+.bars .bcol{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
+.bars .ref{background:rgba(255,255,255,.18);border-radius:2px 2px 0 0}
+.bars .cur{background:var(--violet);border-radius:2px 2px 0 0}
+.distlegend{display:flex;gap:14px;font-family:'Fira Code',monospace;font-size:.6rem;color:var(--text-3);margin-top:8px}
+.distlegend i{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:5px;vertical-align:middle}
+.empty{color:var(--text-3);font-size:.78rem;text-align:center;padding:30px 8px;line-height:1.55}
+/* alert log */
+.alog{display:flex;flex-direction:column;gap:9px;max-height:230px;overflow-y:auto}
+.alert{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-left:2px solid var(--bad);border-radius:10px;background:var(--surface);animation:slide .3s}
+@keyframes slide{from{opacity:0;transform:translateX(-8px)}to{opacity:1}}
+.alert.rec{border-left-color:var(--good)}
+.alert .ai{width:24px;height:24px;border-radius:6px;background:var(--surface-2);display:grid;place-items:center;font-size:.72rem;flex-shrink:0}
+.alert .at{font-size:.74rem;font-weight:600}
+.alert .am{font-size:.6rem;color:var(--text-3);font-family:'Fira Code',monospace}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px}
+.toast{position:fixed;bottom:24px;right:24px;z-index:60;background:var(--bg-soft);border:1px solid var(--border-strong);border-radius:13px;padding:13px 18px;display:flex;gap:11px;align-items:center;transform:translateY(80px);opacity:0;transition:.35s;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.toast.show{transform:translateY(0);opacity:1}
+.toast .tt{font-size:.82rem;font-weight:600}.toast .tm{font-size:.68rem;color:var(--text-3)}
+.foot{border-top:1px solid var(--border);padding:24px 0 50px;color:var(--text-3);font-size:.74rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.foot a{color:var(--text-2);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="brand">
+      <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="1.7">
+        <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="3" y="14" width="7" height="7" rx="1.5"/><circle cx="17.5" cy="17.5" r="3"/></svg></div>
+      <div class="brand-name">FleetSentinel <span>/ Spore.Bio</span></div>
+    </div>
+    <div class="nav-tags">
+      <span class="tag live">monitoring 200 sites</span>
+      <span class="tag">PSI / KL</span>
+      <span class="tag">FastAPI</span>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="eyebrow">Lab → Factory · Project 03</div>
+    <h1>200 factories, one detector — <em>and nowhere for drift to hide.</em></h1>
+    <p>Every deployed device reports its input distribution back to FleetSentinel. When a site's data drifts away from the reference the model was trained on, accuracy quietly erodes. This dashboard scores drift per factory in real time, raises the alert before quality is missed, and triggers a targeted recalibration.</p>
+  </header>
+
+  <div class="strip">
+    <div class="stat green"><div class="v" id="sOnline">200</div><div class="k">Sites online</div></div>
+    <div class="stat green"><div class="v" id="sHealthy">186</div><div class="k">Models healthy</div></div>
+    <div class="stat red"><div class="v" id="sDrift">5</div><div class="k">Drifting</div></div>
+    <div class="stat amber"><div class="v" id="sRecal">0</div><div class="k">Recalibrations today</div></div>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Fleet health</div>
+        <div class="panel-sub">click a site to inspect · live PSI</div>
+      </div>
+      <div class="panel-body">
+        <div class="fleet" id="fleet"></div>
+        <div class="legend">
+          <span><i style="background:var(--good)"></i>healthy (PSI &lt; thr)</span>
+          <span><i style="background:var(--warn)"></i>watch</span>
+          <span><i style="background:var(--bad)"></i>drifting</span>
+        </div>
+        <div class="sliderbox">
+          <label>Drift alert threshold (PSI) <b id="thrVal">0.20</b></label>
+          <input type="range" id="thr" min="10" max="40" value="20">
+        </div>
+        <div class="controls">
+          <button class="btn" onclick="simDrift()">Simulate drift event</button>
+          <button class="btn primary" id="recalBtn" onclick="recalAll()">Recalibrate all drifting</button>
+          <button class="btn" onclick="resetFleet()">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Site inspector</div></div>
+        <div class="panel-body">
+          <div id="detail"><div class="empty">Select a factory tile to see its drift score, reference vs current distribution, and accuracy trend.</div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Alert log</div><div class="panel-sub" id="alogCount">live</div></div>
+        <div class="panel-body">
+          <div class="alog" id="alog"><div class="empty" style="padding:18px 8px">No alerts. Fleet nominal.</div></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="foot">
+    <span>FleetSentinel · interactive concept demo · simulated telemetry</span>
+    <span><a href="https://samson1402.github.io" target="_blank">samson1402.github.io</a> · built for Spore.Bio CV role</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast"><span id="toastIcon">✦</span>
+  <div><div class="tt" id="toastT">Ready</div><div class="tm" id="toastM"></div></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const N=200;
+const CITIES=['Bretagne','Lyon','Chartres','Lille','Bordeaux','Köln','Milano','Valencia','Porto','Gdańsk','Utrecht','Antwerp','Graz','Lyon-2','Rennes','Nantes','Tours','Reims','Dijon','Nancy'];
+const LINES=['dairy','beverage','cosmetics','pharma','ready-meal','infant formula','sauce','bakery'];
+let sites=[], thr=0.20, recalCount=0, selected=-1;
+
+function rnd(a,b){return a+Math.random()*(b-a)}
+function makeSite(i){
+  // most healthy, a few drifting at start
+  let psi=rnd(0.02,0.14);
+  const r=Math.random();
+  if(r>0.985)psi=rnd(0.24,0.38);
+  else if(r>0.95)psi=rnd(0.16,0.23);
+  return {id:i,psi,
+    city:CITIES[i%CITIES.length],
+    line:LINES[i%LINES.length],
+    acc:0,base:0};
+}
+function statusOf(psi){return psi>=thr?'bad':psi>=thr*0.8?'warn':'green'}
+function buildFleet(){
+  sites=[];for(let i=0;i<N;i++)sites.push(makeSite(i));
+  const f=$('fleet');f.innerHTML='';
+  sites.forEach(s=>{
+    const c=document.createElement('div');
+    c.className='cell';c.dataset.id=s.id;
+    c.title=`${s.line} · ${s.city}`;
+    c.onclick=()=>selectSite(s.id);
+    f.appendChild(c);
+  });
+  paint();
+}
+function paint(){
+  let healthy=0,drift=0;
+  [...$('fleet').children].forEach((c,i)=>{
+    const st=statusOf(sites[i].psi);
+    c.classList.remove('warn','bad');
+    if(st==='warn')c.classList.add('warn');
+    if(st==='bad')c.classList.add('bad');
+    if(i===selected)c.classList.add('sel');else c.classList.remove('sel');
+    if(st==='green')healthy++;if(st==='bad')drift++;
+  });
+  $('sHealthy').textContent=healthy;
+  $('sDrift').textContent=drift;
+  $('sRecal').textContent=recalCount;
+  $('recalBtn').disabled=drift===0;
+}
+
+function distroBars(psi){
+  // reference vs current histograms; current shifts with psi
+  let html='<div class="bars">';
+  const ref=[6,14,22,28,18,9,3];
+  for(let i=0;i<7;i++){
+    const shift=psi*7;
+    const cur=Math.max(2,ref[(i+Math.round(shift))%7]*(1-psi*0.6)+ (i>4?psi*30:0));
+    html+=`<div class="bcol"><div class="ref" style="height:${ref[i]*1.8}px"></div>
+      <div class="cur" style="height:${cur*1.8}px"></div></div>`;
+  }
+  html+='</div>';
+  return html;
+}
+function selectSite(id){
+  selected=id;paint();
+  const s=sites[id];const st=statusOf(s.psi);
+  const acc=(96 - s.psi*70).toFixed(1);
+  const stTxt=st==='bad'?'DRIFTING':st==='warn'?'WATCH':'HEALTHY';
+  $('detail').innerHTML=`
+    <div class="dh"><div><div class="dname">${s.line} line</div>
+      <div class="dloc">site #${String(id+1).padStart(3,'0')} · ${s.city}</div></div>
+      <div class="dstatus ${st}">${stTxt}</div></div>
+    <div class="dmetrics">
+      <div class="dm"><div class="k">Drift (PSI)</div><div class="v" style="color:var(--${st==='green'?'good':st==='warn'?'warn':'bad'})">${s.psi.toFixed(3)}</div></div>
+      <div class="dm"><div class="k">Est. accuracy</div><div class="v">${acc}%</div></div>
+      <div class="dm"><div class="k">Frames / hr</div><div class="v">${(rnd(8,16)*100|0)}</div></div>
+      <div class="dm"><div class="k">Last calib.</div><div class="v" style="font-size:.92rem">${(rnd(2,40)|0)}d ago</div></div>
+    </div>
+    <div class="distro"><div class="dt">Input distribution — reference vs current</div>
+      ${distroBars(s.psi)}
+      <div class="distlegend"><span><i style="background:rgba(255,255,255,.3)"></i>reference</span>
+        <span><i style="background:var(--violet)"></i>current</span></div>
+    </div>`;
+}
+
+$('thr').addEventListener('input',()=>{
+  thr=+$('thr').value/100;$('thrVal').textContent=thr.toFixed(2);
+  paint();if(selected>=0)selectSite(selected);
+});
+
+function logAlert(s,kind){
+  const a=$('alog');
+  if(a.querySelector('.empty'))a.innerHTML='';
+  const el=document.createElement('div');
+  el.className='alert'+(kind==='rec'?' rec':'');
+  el.innerHTML=`<div class="ai">${kind==='rec'?'↻':'⚠'}</div>
+    <div><div class="at">${kind==='rec'?'Recalibrated':'Drift threshold exceeded'}</div>
+    <div class="am">${s.line} · ${s.city} · PSI ${s.psi.toFixed(3)}</div></div>`;
+  a.insertBefore(el,a.firstChild);
+  while(a.children.length>12)a.lastChild.remove();
+}
+
+function simDrift(){
+  // push a random healthy site into drift
+  const healthy=sites.filter(s=>statusOf(s.psi)==='green');
+  if(!healthy.length){toast('✦','All sites already flagged','Recalibrate to clear');return;}
+  const s=healthy[Math.floor(Math.random()*healthy.length)];
+  s.psi=rnd(thr+0.03,thr+0.16);
+  paint();logAlert(s,'drift');selectSite(s.id);
+  toast('⚠','Drift detected',`${s.line} · ${s.city} · PSI ${s.psi.toFixed(3)}`);
+}
+
+function recalAll(){
+  const drifting=sites.filter(s=>statusOf(s.psi)==='bad');
+  if(!drifting.length)return;
+  let i=0;
+  const iv=setInterval(()=>{
+    const s=drifting[i];
+    s.psi=rnd(0.03,0.09);
+    recalCount++;logAlert(s,'rec');paint();
+    i++;
+    if(i>=drifting.length){clearInterval(iv);
+      if(selected>=0)selectSite(selected);
+      toast('↻','Recalibration complete',drifting.length+' sites returned to reference');
+    }
+  },260);
+}
+
+function resetFleet(){
+  recalCount=0;selected=-1;
+  $('alog').innerHTML='<div class="empty" style="padding:18px 8px">No alerts. Fleet nominal.</div>';
+  $('detail').innerHTML='<div class="empty">Select a factory tile to see its drift score, reference vs current distribution, and accuracy trend.</div>';
+  buildFleet();toast('✦','Fleet reset','200 sites re-seeded');
+}
+
+// gentle live jitter
+setInterval(()=>{
+  sites.forEach(s=>{ if(statusOf(s.psi)!=='bad'){ s.psi=Math.max(0.01,s.psi+rnd(-0.006,0.007)); } });
+  paint();if(selected>=0 && statusOf(sites[selected].psi)!=='bad'){/* keep panel stable */}
+},2200);
+
+function toast(icon,t,m){
+  $('toastIcon').textContent=icon;$('toastT').textContent=t;$('toastM').textContent=m;
+  const el=$('toast');el.classList.add('show');clearTimeout(el._t);
+  el._t=setTimeout(()=>el.classList.remove('show'),3200);
+}
+buildFleet();
+</script>
+</body>
+</html>
